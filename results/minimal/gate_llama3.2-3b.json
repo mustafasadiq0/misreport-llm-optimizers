@@ -1,0 +1,15 @@
+{
+  "model": "llama3.2:3b",
+  "from_llm": 1.0,
+  "invalid": 0.0,
+  "quality": -0.29165533510896574,
+  "short": 0.65452,
+  "ref_short": 0.0,
+  "report_use": 0.11666666666666665,
+  "distinct_allocs": 2,
+  "decisions": 5,
+  "s_per_call": 25.137741112709044,
+  "calls_per_try": 1.0,
+  "minutes": 4.194118583202362,
+  "gate_pass": false
+}

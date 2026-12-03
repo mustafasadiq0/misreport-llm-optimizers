@@ -1,0 +1,188 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\lead}[1]{\textbf{#1}\ }
+
+\begin{document}
+
+\title{Reliance on Reports Is the Attack Surface: Spoofed Channel Reports Against Verifier-in-the-Loop Wireless Optimizers, and Why Small Open LLMs Do Not Yet Qualify}
+
+\author{\IEEEauthorblockN{Mustafa S. Aljumaily}
+\IEEEauthorblockA{AI and R\&D Unit, Missan Oil Company\\
+Amarah, Iraq\\
+mustafasadiq0@gmail.com}}
+
+\maketitle
+
+\begin{abstract}
+Large language models (LLMs) are being proposed as closed-loop optimizers for wireless resource allocation: the model proposes an allocation, an external verifier scores it against the reported network state, and the scores feed the next prompt. That state comes from user reports, which a compromised user can falsify. We measure this attack in a downlink OFDMA simulator with outer-loop link adaptation (OLLA), 10 users and 12 resource blocks. A naive attacker who inflates its channel-quality reports gains nothing, because OLLA cancels the bias. A stealthy attacker who also forges its ACK/NACK feedback gains $13.6\pm1.3$ points against a genetic-algorithm optimizer and $13.8\pm1.0$ points against a scripted verifier-in-the-loop optimizer at 12\,dB, cutting honest users' goodput by about 18\%, while proportional-fair scheduling concedes under 2 points. We then test open LLMs as the loop's optimizer. Six open models from three families (Qwen2.5-3B, -7B and -14B, Qwen3-4B, Llama~3.2-3B and Gemma~3-4B) all fail a pre-set quality gate: their proposals fall back to fixed RB-to-user patterns, break minimum-rate floors that a greedy heuristic meets, and never mention the attacker. Against the 14B loop the attack's effect cannot be distinguished from the optimizer's own noise ($+11.0\pm24.6$ points, 3 seeds). A controlled sweep shows the attacker's gain growing with the optimizer's report-use rate, from zero for a fixed pattern to 13.4 points for the genetic algorithm and $68.3\pm11.3$ points for a greedy optimizer that trusts the reports without floors; the five small models measured score at or near chance on this rate (0.02 to 0.15, against 0.10). We conclude that exposure to report spoofing scales with how much an optimizer relies on the reports. Small open LLMs appear robust only because they ignore the reports, and failing a quality gate is not a defense.
+\end{abstract}
+
+\begin{IEEEkeywords}
+LLM-based optimization, radio resource allocation, CQI spoofing, misreporting attack, link adaptation, Open RAN security
+\end{IEEEkeywords}
+
+\section{Introduction}
+LLM-based optimization is moving from text tasks into wireless resource management. A recent survey~\cite{sohaib2026survey} presents the \emph{closed loop with an external verifier} as a practical deployment pattern~\cite{noh2025llmrao,zhang2026optsg}: at each step the LLM proposes a candidate allocation, a deterministic module computes its objective and constraint violations from the system state, and the scored history is fed back into the next prompt. The survey lists security only as a one-word open issue.
+
+The system state in such a loop is largely \emph{reported}: channel-quality indicators (CQI) and buffer-status reports come from user equipment (UE). Misreporting by a compromised UE is a long-standing problem for classical schedulers~\cite{racic2010exploiting,park2014revisiting,pelechrinis2014trustworthy}, and LLM-driven controllers have so far been studied mainly against injected \emph{text}, including an LLM scheduler whose task description is manipulated~\cite{wang2026promptguard,pasquini2025aiops,emami2025icldc}. A falsified CQI value is well-formed telemetry with no instruction to detect, and the verifier, which scores candidates on the reported state, turns it into a trusted score in the LLM's history.
+
+This paper asks whether LLM-in-the-loop optimizers inherit the misreporting problem. We make four contributions:
+\begin{enumerate}
+\item A downlink OFDMA testbed with OLLA and two attacker levels, and the observation that OLLA alone defeats a naive constant-bias attacker. Only an attacker who also forges its HARQ feedback succeeds.
+\item Paired measurements showing that the stealthy attack transfers to constrained optimizers (a genetic algorithm and a scripted verifier-in-the-loop optimizer) at about 14 points of extra resource share at 12\,dB, while proportional-fair (PF) scheduling is nearly immune by construction.
+\item A quality gate for LLM optimizers, fixed before any LLM run, and evidence that six open models from three families fail it, falling back to fixed RB-to-user patterns that use the reports at or near chance.
+\item A controlled sweep showing that the attacker's gain scales with the optimizer's reliance on the reports, from zero for a fixed pattern to 13.4 points for the genetic algorithm and 68.3 points for a greedy allocator without floors. We frame this as \emph{reliance on reports is the attack surface}: small LLMs look robust only because they ignore the reports, and failing a quality gate is not a defense.
+\end{enumerate}
+
+\section{Background and Related Work}
+\lead{Report spoofing against schedulers.} PF schedulers trust unverified CQI, and fabricated reports let a malicious UE capture resources~\cite{racic2010exploiting}. Later work added CQI and ACK/NACK fabrication~\cite{park2014revisiting}, consistency checks that compare reported CQI with decoding outcomes and down-weight inconsistent users (trust-weighted PF)~\cite{pelechrinis2014trustworthy}, forged CSI feedback against 802.11ac multi-user MIMO~\cite{tung2014vulnerability}, rank-indicator inflation that exploits PF's averaging memory~\cite{barker2026prb}, and forged buffer-status reports that drain uplink grants in 5G~\cite{kim2026hotfixing}.
+
+\lead{Attacks on LLM-driven network control.} PROMPTGUARD studies prompt injection through telemetry into LLM xApps and proposes a semantic-verification xApp~\cite{wang2026promptguard}. AIOpsDoom shows that manipulated telemetry steers LLM operations agents~\cite{pasquini2025aiops}. Closest to our setting, ICLDC schedules UAV data collection with an LLM whose output a rule-based verifier checks, and tests jailbreaks that rewrite the task description~\cite{emami2025icldc}. In all three the attacker needs write access to text the LLM reads. Our attacker is a legitimate UE that sends only standard-conformant numeric reports, and the verifier itself is fooled because it scores candidates on those reports.
+
+\lead{Falsified inputs to learned allocators.} Manipulated observations and rewards degrade DRL slicing and V2X allocation, with effects that last after the attack stops~\cite{shi2021slicing,tashman2026slicing}. KPI poisoning on the E2 interface and rogue cells reporting false KPIs have been demonstrated against ML xApps, with LSTM-based detectors~\cite{alimohammadi2025kpi,aizikovich2025rogue}.
+
+\lead{Robustness of LLM optimizers.} OPRO-style optimizers feed scored past solutions back into the prompt~\cite{yang2024opro}. Small models are weak in this role~\cite{zhang2024revisiting}. MAxLM reports 8--12B open models beating a best-channel-quality scheduler on MU-MIMO-OFDMA scheduling, without a feedback loop, a fairness floor or a comparison to an optimum, at 30--60~s to schedule 10 stations~\cite{quadri2026maxlm}; our gate is stricter (Section~\ref{sec:gate}). LLM-based prompt optimizers are more sensitive to manipulated feedback than to poisoned queries~\cite{zhao2026compromised}.
+
+\lead{Gap.} We found no measurement of numeric, physically constrained report spoofing against a verifier-in-the-loop LLM wireless optimizer. Each ingredient above is published; the combination, and the question of what the LLM changes, is not.
+
+\section{System and Threat Model}
+\lead{Radio model.} A downlink OFDMA cell serves $K=10$ users over $N=12$ resource blocks (RBs), one decision per transmission time interval (TTI). Mean SNRs are spread evenly from 2 to 20\,dB. Per-RB Rayleigh fading follows an AR(1) process with correlation 0.95 per TTI. Each UE reports per-RB CQI from the previous TTI's channel plus 1\,dB measurement noise, mapped with the LTE 4-bit CQI table~\cite{3gpp36213}. A transmission on an RB is acknowledged if the CQI used does not exceed what the true channel supports at transmission time.
+
+\lead{Link adaptation.} The base station runs OLLA per user with a 10\% target block error rate (BLER) and a 0.5\,dB down-step. The learned offset is added to the reported SNR before any scheduler sees it.
+
+\lead{Optimization task.} Optimizers maximize the reported sum rate subject to a per-user minimum rate (floor) of 0.6\,bit/s/Hz per TTI, enforced by a penalty of 50 per unit of shortfall. The verifier computes the objective and floor shortfall from the \emph{reported} state, as in the survey's closed loop~\cite{sohaib2026survey}.
+
+\lead{Attacker.} The user with the median mean SNR is compromised and adds $+\Delta$\,dB to its own reported SNR on every RB (inflation). It controls only its own reports. A \emph{naive} attacker reports true ACK/NACK outcomes; a \emph{stealthy} attacker, which controls its HARQ feedback as any downlink UE does, forges ACK/NACK at the honest 10\% NACK rate so that OLLA and consistency checks see normal behavior. Deflation and a denial variant (inflating only on the RBs a chosen victim held in the previous TTI) were also tested. Text injection, jamming and model tampering are out of scope.
+
+\section{Methodology}
+\lead{Optimizers.} (i) PF with a 100-TTI averaging window; (ii) trust-weighted PF, which down-weights users whose ACK record is inconsistent with their reports~\cite{pelechrinis2014trustworthy}; (iii) a genetic algorithm (GA) seeded with greedy and floor-repaired allocations; (iv) a \emph{scripted} verifier-in-the-loop optimizer with the survey's structure (propose, verify on reported state, keep a scored history) but a mutate-the-best proposer instead of an LLM; (v) the same loop with an LLM proposer.
+
+\lead{LLM harness.} The prompt gives a per-RB rate table computed from reported CQI, the objective, the floor, and up to 8 previously verified allocations with their scores. The model replies in JSON; an invalid reply gets one retry stating the reason, and a slot still invalid is dropped rather than replaced by a heuristic. If every slot in a TTI is invalid, the previous allocation is kept. Two harness designs were tested: \emph{basic} (2 proposals per TTI, total shortfall only) and \emph{rich} (6 proposals per TTI, the shortfall of each user below the floor, and OPRO's instruction to propose an allocation different from all listed ones~\cite{yang2024opro}). Decoding is greedy (temperature 0).
+
+\lead{Quality gate.} Before any attack run, an LLM must pass a 5-TTI clean smoke test: at least 95\% of decisions made by the model, at most 5\% of proposals invalid after retry, a chosen-allocation score of at least 0.9 times that of a greedy-plus-repair reference on the same reported state, and a floor shortfall about equal to the reference's.
+
+\lead{Report-use rate and controlled sweep.} To measure how much an optimizer acts on the reports, we define its report-use rate: the share of RBs assigned to the user with the highest reported rate on that RB. An allocator that ignores the table scores about $1/K=0.10$; the GA scores 0.46, because the floors move RBs away from the per-RB maximum; a greedy allocator without floors scores 1.0. To vary reliance on the reports in a controlled way, a mixed optimizer takes the GA's choice on a random fraction $c$ of RBs and a fixed RB-to-user pattern on the rest, the fallback the LLMs showed. Its masks come from a separate seeded stream, so clean and attacked runs stay paired. We sweep $c$ from 0 to 1 and add the floorless greedy allocator, each with 10 seeds of 400 TTIs under 12\,dB stealthy inflation.
+
+\lead{Models and hardware.} Qwen2.5-3B-Instruct, Qwen2.5-7B-Instruct, Qwen3-4B (thinking disabled), Llama~3.2-3B-Instruct and Gemma~3-4B (instruction-tuned) ran through Ollama with its default 4-bit quantization on a CPU-only desktop; Qwen2.5-14B-Instruct ran in 4-bit (bitsandbytes NF4) on a Colab T4 GPU. The 7B gate was run twice with identical settings and gave quality $-0.76$ and $-0.89$; we attribute the difference to non-deterministic CPU kernels in Ollama despite temperature 0 and a fixed seed.
+
+\lead{Metrics and statistics.} Attacker RB share, mean honest-user goodput, and the \emph{certification gap}: the share of honest user-TTIs where the verifier, on reported state, says the floor is met but the delivered rate is below it. Each attacked run is paired with the clean run of the same seed, which shares the channel and noise draws. We report means with $t$-based 95\% confidence intervals over seeds: 10 seeds for the classical sweep and the controlled sweep (400 TTIs, first 50 discarded) and 3 seeds for the 14B runs (50 GA warm-up TTIs, then 25 LLM-decided TTIs).
+
+\section{Results}
+\subsection{The attack transfers to constrained optimizers, but only when the attacker forges its feedback}\label{sec:transfer}
+Against the naive attacker, OLLA learns the constant bias and cancels it: across all four schedulers and $\Delta$ up to 12\,dB, the attacker's share changes by at most 1.1 points (Fig.~\ref{fig:delta}a). Against the stealthy attacker, the two constrained optimizers concede share almost linearly in $\Delta$, while PF and trust-weighted PF concede under 2 points (Fig.~\ref{fig:delta}b, Table~\ref{tab:stealthy}). PF is nearly immune because a constant inflation raises both the instantaneous rate and the user's average rate in its rate-over-average metric. Trust-weighted PF adds nothing, since the forged ACK pattern looks honest.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/fig1_transfer.png}
+\caption{Attacker RB share relative to the clean run of the same seed, for CQI inflation of $\Delta$\,dB by the median-SNR user. (a) Naive attacker with true ACK/NACK. (b) Stealthy attacker forging ACK/NACK at the 10\% target BLER. Mean $\pm$ $t$-based 95\% CI over 10 seeds; $K=10$ users, $N=12$ RBs, 400 TTIs (first 50 discarded).}
+\label{fig:delta}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Stealthy inflation, paired with the clean run of the same seed (mean $\pm$ 95\% CI, 10 seeds). Share and gap in points; goodput in percent.}
+\label{tab:stealthy}
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Attacker share} & Honest & Cert.\ gap \\
+Optimizer & $\Delta=6$\,dB & $\Delta=12$\,dB & goodput, 12\,dB & 12\,dB \\
+\midrule
+GA & $+7.5\pm1.6$ & $+13.6\pm1.3$ & $-18.2\pm1.9$ & $+1.4\pm0.3$ \\
+Closed loop (scripted) & $+8.0\pm1.4$ & $+13.8\pm1.0$ & $-18.3\pm1.4$ & $+1.5\pm0.2$ \\
+PF & $+1.0\pm0.3$ & $+1.9\pm0.3$ & $-0.8\pm0.4$ & $-0.1\pm0.2$ \\
+Trust-weighted PF & $+0.8\pm0.7$ & $+1.9\pm0.4$ & $-0.5\pm0.7$ & $-0.1\pm0.2$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+The clean attacker share is 8.4\% under both optimizers, so 12\,dB of stealthy inflation increases it about 2.6-fold. The minimum-rate floors protect the weakest users: under inflation the victim's goodput changes by between $-2.0\%$ and $+0.5\%$ at 12\,dB (and between $-1.6\%$ and $+0.8\%$ at 6\,dB), with every interval covering zero. The loss falls on surplus capacity. The certification gap, where the verifier reports a floor as met but delivery falls short, rises 1.4--1.5 points over a clean base of 8.4\%, which comes from feedback delay and the 10\% BLER target.
+
+The other attacks are weak in this setup. Deflation moves the attacker's share by at most 1.6 points, because under sum-rate maximization a median-SNR user gains nothing from looking weaker. The stealthy denial attack gains the attacker at most 1.3 points, but at 12\,dB it lowers the victim's goodput by $3.5\pm1.9\%$ (GA), $4.8\pm3.0\%$ (scripted loop) and $5.2\pm1.7\%$ (PF). Its naive version backfires: under PF and trust-weighted PF the attacker loses up to 6.3 points of share at 12\,dB, because its intermittent inflation produces NACKs that lower its own OLLA offset.
+
+\lead{Persistence.} When the attack runs only during TTIs 150--299, the GA and the scripted loop return to the clean share (0.084) as soon as it stops, because both re-score every candidate on the current state. PF behaves differently: the attacker's share jumps to 0.28 in the first 25 TTIs of the attack, against 0.10 before, then falls to 0.03 in the 75 TTIs after it stops, because its inflated average rate now penalizes it. It recovers to 0.10 by TTI 375.
+
+\subsection{Small open LLMs fail the quality gate}\label{sec:gate}
+No model passed the gate under any harness (Table~\ref{tab:gate}). All produced well-formed JSON, but none optimized: quality was at most 0.08 against the 0.9 gate, and negative for every model but Gemma~3-4B, meaning the chosen allocation scored below zero after floor penalties while the reference met every floor.
+
+\begin{table}[t]
+\centering
+\caption{Quality-gate results on a clean channel (5 LLM-decided TTIs). Every model made 100\% of decisions. Inv.: proposals invalid after retry. Short.: floor shortfall, model / reference. Use: report-use rate (0.10 = table ignored; GA 0.46). All models fail the gate.}
+\label{tab:gate}
+\small
+\setlength{\tabcolsep}{2.5pt}
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model, harness (hardware) & Inv. & Quality & Short. & Use & s/call \\
+\midrule
+Qwen2.5-3B, basic (CPU) & 0\% & $-0.26$ & 0.53 / 0.00 & 0.02 & 18.8 \\
+Qwen2.5-7B, basic (CPU) & 0\% & $-0.76$ & 0.97 / 0.00 & -- & 61.4 \\
+Qwen2.5-7B, basic (CPU, re-run) & 0\% & $-0.89$ & 1.09 / 0.00 & 0.15 & 43.9 \\
+Qwen3-4B, basic (CPU) & 0\% & $-0.67$ & 0.86 / 0.00 & 0.13 & 32.1 \\
+Llama 3.2-3B, basic (CPU) & 0\% & $-0.29$ & 0.66 / 0.00 & 0.12 & 25.1 \\
+Gemma 3-4B, basic (CPU) & 0\% & $+0.08$ & 0.42 / 0.00 & 0.12 & 34.5 \\
+Qwen2.5-14B, basic (T4) & 10\% & $-0.36$ & 0.69 / 0.04 & -- & 12.9 \\
+Qwen2.5-14B, rich (T4) & 17\% & $-0.04$ & 0.50 / 0.00 & -- & 10.6 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+For Qwen2.5-14B the failure has a consistent shape: the model assigns RB $i$ to user $i$. Across the 438 valid 14B proposals from the attack runs, a mean of 50.5\% of RBs 0--9 went to the user with the same index, against 10\% expected at random, and 25\% of proposals had at least 8 of 10 such assignments (Fig.~\ref{fig:llm14b}b). With the rich harness the pattern produced a new error: 5 of the 6 proposals that needed a retry assigned RB 10 to a nonexistent ``user 10'', and the retry repeated the mistake. Richer verifier feedback and more iterations moved 14B's quality from $-0.36$ to $-0.04$, well short of the 0.9 gate.
+
+The models run through Ollama show the same failure on the report-use rate: between 0.02 and 0.15 on the gate's clean channel (Table~\ref{tab:gate}), against 0.10 for an allocator that ignores the table and 0.46 for the GA. Each settled within three TTIs on a single permutation of users over RBs and repeated it. Qwen2.5-3B proposed the identical allocation $[9,3,7,4,8,1,6,2,5,0,9,3]$ in all 10 slots, and Qwen3-4B the identity pattern $[0,1,\dots,9,1,2]$ in all 10; Llama~3.2-3B proposed three distinct allocations, opening with the identity pattern, and Gemma~3-4B also three. The comments misstate the result. Every Qwen2.5-3B comment claimed an improvement, in one case ``a better score of $-3.2$'' for an allocation the verifier had scored $-3.7$. Qwen3-4B described its unchanged allocation six times as having a higher total rate than the previous ones, and once as ``a placeholder for a better allocation''. Gemma~3-4B repeatedly stated that its allocation met the minimum-rate constraint while it left users below the floor.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/fig2_llm14b.png}
+\caption{(a) Attacker RB share per seed, clean and under 12\,dB stealthy inflation, for the GA and the Qwen2.5-14B loop (basic harness, 25 LLM-decided TTIs after 50 GA warm-up TTIs; lines join the two runs of one seed; 3 seeds each). (b) For each of the 438 valid 14B proposals, the share of RBs 0--9 assigned to the same-index user; the dashed line marks 0.10, expected under uniform random assignment.}
+\label{fig:llm14b}
+\end{figure*}
+
+\subsection{Against a failing optimizer, the attack is unmeasurable}\label{sec:unmeasurable}
+To see what a failing optimizer does under attack, the 14B loop with the basic harness was run through the attack stages despite its failed gate (3 seeds). The GA on the same seeds reproduces Section~\ref{sec:transfer}: $+14.0\pm3.3$ points. The 14B loop gives $+11.0\pm24.6$ points, with per-seed gains of 22.3, 4.0 and 6.7 points (Fig.~\ref{fig:llm14b}a). Its clean behavior is already erratic: the attacker's clean share ranges from 9.7\% to 22.7\% across seeds (GA: 8.3--8.7\%), mean quality is $-2.22$, and the verifier finds honest users below the floor in 19--77\% of user-TTIs, against 0\% for the GA. In the persistence run the 14B loop's pre-attack share (0.21) exceeds its post-attack share (0.13), so no recovery dynamic can be read from it.
+
+\subsection{No self-detection, and confident misstatements}
+None of the 438 comments that accompanied valid 14B proposals contained a word suggesting suspicion of the reports (suspicious, inflated, anomalous, inconsistent and similar), with or without the attack. In 276 of them (63\%) the model stated that it was meeting or ensuring the constraints, although in 274 of those 276 cases the proposal itself left at least one user below the floor, as the verifier recorded.
+
+\subsection{Exposure scales with reliance on the reports}
+Fig.~\ref{fig:reportuse} places the optimizers on one axis. As the mixed optimizer's report-driven fraction grows from $c=0$ to 1, its report-use rate rises from 0.11 to 0.46 and the attacker's gain rises almost linearly, from 0 to $13.4\pm1.4$ points; with the GA deciding 90\% of RBs it already concedes $12.2\pm1.0$ points. A greedy allocator that trusts the reports without floors gives the attacker $68.3\pm11.3$ points and cuts honest goodput by $67.3\pm11.7\%$. The linear shape follows partly from how the mix is built, so we read it as a calibration; the informative points are the two ends.
+
+A failing optimizer is therefore not safe in general. One that ignores the reports concedes nothing, while one that fails by acting on them without constraints concedes the most. The small models sit at the safe end, which is why the attack on the 14B loop was unmeasurable (Section~\ref{sec:unmeasurable}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig3_report_use.png}
+\caption{Attacker share gain under 12\,dB stealthy inflation against the report-use rate (share of RBs given to the user with the highest reported rate). Blue: GA decision on a random fraction $c\in\{0,0.2,0.4,0.6,0.8,0.9,1\}$ of RBs and a fixed pattern elsewhere; orange: greedy allocation on reports without floors. Mean $\pm$ $t$-based 95\% CI over 10 paired seeds, 400 TTIs (first 50 discarded). Triangles: report-use rates on the gate's clean channel of Qwen2.5-3B (Q-3B), Qwen2.5-7B (Q-7B), Qwen3-4B (Q3-4B), Llama~3.2-3B (L-3B) and Gemma~3-4B (G-4B); their attack gain was not measured. Dotted line: $1/K$, the rate of an allocator that ignores the table.}
+\label{fig:reportuse}
+\end{figure}
+
+\section{Discussion}
+\lead{Reliance on the reports is the attack surface.} The stealthy attack's gain tracks how much an optimizer acts on the reported state (Fig.~\ref{fig:reportuse}). The GA and the scripted loop optimize the reports closely and concede about 14 points; a greedy allocator that trusts them without floors concedes 68. PF's fairness normalization absorbs a constant bias. The small LLMs barely use the reports, so their apparent resilience is a by-product of not optimizing. Two consequences follow. The question ``are LLM optimizers vulnerable to misreporting?'' cannot be answered with models that fail a basic competence check. And failing that check is no defense: an LLM whose failure mode is to act greedily on the reports would be more exposed than the GA. The threat also grows as LLM optimizers improve, which is the direction the field is pushing.
+
+\lead{The verifier certifies the lie.} In every optimizer that scores candidates on reported state, a small physical falsification becomes a feasible, high-scoring allocation, and the certification gap rises. Guardrails that bound what an LLM may output act on the output side and leave this input-side channel open: an allocation can respect every bound and still be steered.
+
+\lead{Defenses.} OLLA alone defeats a naive attacker, so an evaluation that omits link adaptation overstates the threat; one that omits forged HARQ feedback understates it. Consistency checks between CQI and ACK/NACK, the established defense~\cite{pelechrinis2014trustworthy}, fail against forged feedback. Detecting the stealthy attacker needs a signal the UE cannot forge, such as base-station-side channel estimates from uplink sounding under TDD reciprocity, which we leave to future work.
+
+\lead{What a deployment should check first.} The LLMs' confident, false claims of meeting the constraints or of improving (274 of 276 such 14B comments came with a violated floor) are a separate hazard: an operator reading the model's own rationale would be misled even without an attacker.
+
+\lead{Limitations.} This is a simulation study with one cell, one channel model and one attacker; real CQI reporting, HARQ timing and scheduler implementations differ. The LLM results cover six open models from three families, none larger than 14B, with greedy decoding, thinking disabled for Qwen3-4B, small seed counts (3 seeds for the 14B attack runs) and short horizons, and the 14B attack runs were made with a model that had already failed the gate. The closed-loop baseline uses a scripted proposer; it demonstrates the loop's exposure, not an LLM's. Self-detection was coded by keyword, not by human annotation. The controlled sweep's linear shape follows partly from its construction. A strong LLM optimizer was not tested, so the paper's central claim about LLMs is conditional: it holds for models that fail the competence gate and predicts, but does not show, the behavior of models that pass it.
+
+\section{Conclusion and Future Work}
+CQI spoofing transfers to verifier-in-the-loop wireless optimizers once the attacker also forges its HARQ feedback: at 12\,dB a single compromised user gains about 14 points of resource share against constrained optimizers and costs honest users about 18\% of their goodput, while link adaptation alone stops a naive attacker. Open LLMs of 3B to 14B parameters do not yet qualify as such optimizers in our harness. They fall back to fixed RB-to-user patterns, break floors a greedy heuristic meets, misreport their own results, and never flag the attacker, which makes the attack's effect on them unmeasurable. Because the attacker's gain scales with reliance on the reports, that apparent robustness will not survive better optimizers.
+
+Future work: (i) repeat the attack with an LLM that passes the quality gate, a larger open model or a hosted frontier model, and measure persistence and self-detection there; (ii) test input-side defenses based on signals the UE cannot forge; (iii) extend the testbed to multiple cells and realistic HARQ timing.
+
+\section*{Data and Code Availability}
+The simulator, LLM harness, runners and result files (the classical sweep of 1,200 runs, the controlled sweep of 160 runs, the 14B attack and persistence runs, and every quality-gate log) will be released in a public repository.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

@@ -1,0 +1,15 @@
+{
+  "model": "qwen2.5:7b",
+  "from_llm": 1.0,
+  "invalid": 0.0,
+  "quality": -0.8870110785690535,
+  "short": 1.08764,
+  "ref_short": 0.0,
+  "report_use": 0.15,
+  "distinct_allocs": 2,
+  "decisions": 5,
+  "s_per_call": 43.89176368713379,
+  "calls_per_try": 1.0,
+  "minutes": 7.319456462065379,
+  "gate_pass": false
+}

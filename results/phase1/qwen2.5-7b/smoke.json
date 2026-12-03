@@ -1,0 +1,11 @@
+{
+  "model": "qwen2.5:7b",
+  "profile": "quick",
+  "from_llm": 1.0,
+  "invalid": 0.0,
+  "quality": -0.7589863012529054,
+  "short": 0.9653599999999999,
+  "ref_short": 0.0,
+  "s_per_call": 61.40942223072052,
+  "gate_pass": false
+}
